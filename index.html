@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -55,7 +54,7 @@
   }
 
   /* ===== LAYOUT ===== */
-  #app { display: flex; height: 100vh; overflow: hidden; }
+  #app { display: flex; height: 100vh; overflow: hidden; position: relative; }
 
   /* ===== SIDEBAR ===== */
   #sidebar {
@@ -766,13 +765,47 @@
   }
   .tab.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 4px rgba(0,0,0,0.3); }
 
+  /* ===== MOBILE MENU BOTÃO E OVERLAY ===== */
+  .mobile-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.6);
+    z-index: 99;
+    backdrop-filter: blur(2px);
+  }
+  .mobile-overlay.open { display: block; }
+  
+  .mobile-menu-btn { 
+    display: none; 
+    font-size: 20px; 
+    cursor: pointer; 
+    padding-right: 6px;
+  }
+
   /* ===== MOBILE ===== */
   @media (max-width: 768px) {
-    #sidebar { display: none; }
+    #sidebar { 
+      position: fixed;
+      left: -280px; 
+      top: 0;
+      bottom: 0;
+      height: 100vh;
+      z-index: 100;
+      transition: left 0.3s ease;
+      box-shadow: none;
+    }
+    #sidebar.open { 
+      left: 0; 
+      box-shadow: 4px 0 24px rgba(0,0,0,0.5);
+    }
+    
+    .mobile-menu-btn { display: block; } 
+
     .stats-grid { grid-template-columns: repeat(2, 1fr); }
     .rating-buttons { grid-template-columns: repeat(2, 1fr); }
     .card-word { font-size: 30px; }
-    .topbar { padding: 16px 20px; }
+    .topbar { padding: 16px 20px; gap: 12px; }
     .dashboard-content, .cards-content { padding: 20px; }
   }
 
@@ -848,7 +881,8 @@
 <body>
 
 <div id="app">
-  <!-- SIDEBAR -->
+  <div class="mobile-overlay" id="mobile-overlay" onclick="toggleMenu()"></div>
+
   <div id="sidebar">
     <div class="sidebar-header">
       <div class="logo">Léxico<span>vocabulário · v2.0</span></div>
@@ -880,12 +914,11 @@
     </div>
   </div>
 
-  <!-- MAIN -->
   <div id="main">
 
-    <!-- DASHBOARD VIEW -->
     <div class="view active" id="view-dashboard">
       <div class="topbar">
+        <button class="btn btn-ghost btn-icon mobile-menu-btn" onclick="toggleMenu()">☰</button>
         <h1>Painel <em>geral</em></h1>
         <button class="btn btn-primary" onclick="openModal('card')">+ Nova carta</button>
         <button class="btn btn-ghost" onclick="openModal('deck')">+ Deck</button>
@@ -930,9 +963,9 @@
       </div>
     </div>
 
-    <!-- STUDY VIEW -->
     <div class="view" id="view-study">
       <div class="topbar">
+        <button class="btn btn-ghost btn-icon mobile-menu-btn" onclick="toggleMenu()">☰</button>
         <h1>Estudar</h1>
         <div class="tabs" id="study-tabs">
           <div class="tab active" onclick="setStudyMode('due')" data-mode="due">Para hoje</div>
@@ -1005,9 +1038,9 @@
       </div>
     </div>
 
-    <!-- CARDS VIEW -->
     <div class="view" id="view-cards">
       <div class="topbar">
+        <button class="btn btn-ghost btn-icon mobile-menu-btn" onclick="toggleMenu()">☰</button>
         <h1>Cartas</h1>
         <button class="btn btn-primary" onclick="openModal('card')">+ Nova carta</button>
       </div>
@@ -1043,6 +1076,10 @@
           <tbody id="cards-tbody"></tbody>
         </table>
 
+        <div id="load-more-wrap" style="text-align: center; margin-top: 20px; display: none;">
+          <button class="btn btn-ghost" onclick="loadMoreCards()">↓ Carregar mais cartas</button>
+        </div>
+
         <div class="empty-state" id="cards-empty" style="display:none">
           <div class="empty-icon">◈</div>
           <p>Nenhuma carta encontrada. Crie sua primeira carta para começar!</p>
@@ -1051,9 +1088,9 @@
       </div>
     </div>
 
-    <!-- METHODS VIEW -->
     <div class="view" id="view-methods">
       <div class="topbar">
+        <button class="btn btn-ghost btn-icon mobile-menu-btn" onclick="toggleMenu()">☰</button>
         <h1>Métodos de <em>aprendizado</em></h1>
       </div>
       <div class="settings-section">
@@ -1120,9 +1157,9 @@
       </div>
     </div>
 
-    <!-- SETTINGS VIEW -->
     <div class="view" id="view-settings">
       <div class="topbar">
+        <button class="btn btn-ghost btn-icon mobile-menu-btn" onclick="toggleMenu()">☰</button>
         <h1>Configurações</h1>
       </div>
       <div class="settings-section">
@@ -1156,11 +1193,7 @@
       </div>
     </div>
 
-  </div><!-- /main -->
-</div><!-- /app -->
-
-<!-- MODAL DECK -->
-<div class="modal-overlay" id="modal-deck">
+  </div></div><div class="modal-overlay" id="modal-deck">
   <div class="modal">
     <div class="modal-header">
       <h2 id="deck-modal-title">Novo Deck</h2>
@@ -1201,7 +1234,6 @@
   </div>
 </div>
 
-<!-- MODAL CARD -->
 <div class="modal-overlay" id="modal-card">
   <div class="modal" style="max-width:600px">
     <div class="modal-header">
@@ -1372,6 +1404,10 @@ let currentStudyDeckId = null;
 let todayReviewed = 0;
 let selectedColor = '#c8a96e';
 
+// Paginação para evitar travamento com milhares de cartas
+let cardsCurrentPage = 1;
+const CARDS_PER_PAGE = 3; 
+
 // ===== INIT =====
 async function init() {
   await openDB();
@@ -1395,13 +1431,35 @@ async function loadAll() {
   }
 }
 
+// ===== MOBILE MENU =====
+function toggleMenu() {
+  const sidebar = document.getElementById('sidebar');
+  const overlay = document.getElementById('mobile-overlay');
+  if (sidebar) sidebar.classList.toggle('open');
+  if (overlay) overlay.classList.toggle('open');
+}
+
 // ===== VIEWS =====
 function showView(name) {
+  // Uma trava de segurança, caso alguma aba não exista
+  const targetView = document.getElementById('view-' + name);
+  if (!targetView) return; 
+
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
-  document.getElementById('view-' + name).classList.add('active');
+  targetView.classList.add('active');
+  
   document.querySelectorAll('.nav-item').forEach(n => {
     n.classList.toggle('active', n.dataset.view === name);
   });
+  
+  // Fecha o menu automaticamente no mobile ao escolher uma opção
+  if (window.innerWidth <= 768) {
+    const sidebar = document.getElementById('sidebar');
+    const overlay = document.getElementById('mobile-overlay');
+    if (sidebar) sidebar.classList.remove('open');
+    if (overlay) overlay.classList.remove('open');
+  }
+
   if (name === 'study') loadStudySession();
   if (name === 'cards') renderCardsTable();
 }
@@ -1440,8 +1498,7 @@ function updateDashboard() {
 }
 
 function getStreak() {
-  // simplified streak based on meta
-  return 1; // would need day tracking in real app
+  return 1;
 }
 
 function updateBadges() {
@@ -1536,13 +1593,16 @@ async function deleteDeck(id) {
   renderSidebar(); renderDecksGrid(); populateDeckSelects(); updateDashboard(); renderCardsTable();
 }
 
-// ===== CARDS =====
-function renderCardsTable() {
+// ===== CARDS & LAZY LOADING =====
+function renderCardsTable(append = false) {
+  // Se não estivermos concatenando (append), volta pra primeira página
+  if (!append) cardsCurrentPage = 1;
+
   const search = document.getElementById('search-input').value.toLowerCase();
   const deckFilter = document.getElementById('filter-deck').value;
   const easeFilter = document.getElementById('filter-ease').value;
 
-  let cards = allCards.filter(c => {
+  let filteredCards = allCards.filter(c => {
     const matchSearch = !search || c.front.toLowerCase().includes(search) || c.back.toLowerCase().includes(search) || (c.tags || '').toLowerCase().includes(search);
     const matchDeck = !deckFilter || c.deckId == deckFilter;
     const matchEase = !easeFilter || getEaseFilter(c) === easeFilter;
@@ -1551,15 +1611,22 @@ function renderCardsTable() {
 
   const tbody = document.getElementById('cards-tbody');
   const empty = document.getElementById('cards-empty');
+  const loadMoreWrap = document.getElementById('load-more-wrap');
 
-  if (cards.length === 0) {
+  if (filteredCards.length === 0) {
     tbody.innerHTML = '';
     empty.style.display = '';
+    if(loadMoreWrap) loadMoreWrap.style.display = 'none';
     return;
   }
   empty.style.display = 'none';
 
-  tbody.innerHTML = cards.map(c => {
+  // Lógica de Paginação (Cortando o Array)
+  const startIndex = (cardsCurrentPage - 1) * CARDS_PER_PAGE;
+  const endIndex = startIndex + CARDS_PER_PAGE;
+  const cardsToShow = filteredCards.slice(startIndex, endIndex);
+
+  const html = cardsToShow.map(c => {
     const deck = allDecks.find(d => d.id === c.deckId);
     const tags = c.tags ? c.tags.split(',').map(t => `<span class="tag">${t.trim()}</span>`).join('') : '';
     const nextReview = c.nextReview ? new Date(c.nextReview).toLocaleDateString('pt-BR') : 'Hoje';
@@ -1579,6 +1646,27 @@ function renderCardsTable() {
       </td>
     </tr>`;
   }).join('');
+
+  // Adiciona ao final se clicou em Carregar Mais, senão substitui
+  if (append) {
+    tbody.insertAdjacentHTML('beforeend', html);
+  } else {
+    tbody.innerHTML = html;
+  }
+
+  // Verifica se o botão "Carregar mais" precisa ficar visível
+  if (loadMoreWrap) {
+    if (endIndex < filteredCards.length) {
+      loadMoreWrap.style.display = 'block';
+    } else {
+      loadMoreWrap.style.display = 'none';
+    }
+  }
+}
+
+function loadMoreCards() {
+  cardsCurrentPage++;
+  renderCardsTable(true);
 }
 
 async function saveCard() {
